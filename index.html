@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>OmniHub — Вгадай число &amp; Коробочка (в розробці)</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: #141124;
+      color: #f8fafc;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      display: flex;
+      flex-direction: column;
+      min-height: 100vh;
+    }
+    .topbar {
+      background: #252336;
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-items: center;
+      justify-content: space-between;
+      border-bottom: 3px solid #090d16;
+    }
+    .group-title { font-size: 12px; color: #cbd5e1; margin-bottom: 6px; font-weight: 700; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    button {
+      border: 2px solid #090d16;
+      border-radius: 9px;
+      padding: 8px 14px;
+      font-weight: 700;
+      cursor: pointer;
+      background: #3b335e;
+      color: #f8fafc;
+    }
+    button.active { background: #facc15; color: #090d16; }
+    .diff-low { background: #22c55e; color: #090d16; }
+    .diff-medium { background: #d98a4e; color: #090d16; }
+    .diff-hard { background: #a85668; color: #fecdd3; }
+    .lang-btn { padding: 6px 10px; font-size: 12px; }
+    .lang-btn.active { outline: 3px solid #22c55e; }
+    .stage-wrap {
+      flex: 1;
+      display: flex;
+      justify-content: center;
+      align-items: center;
+      padding: 14px;
+    }
+    canvas {
+      width: 100%;
+      max-width: 1080px;
+      height: 620px;
+      border-radius: 16px;
+      border: 3px solid #090d16;
+      background: #99f6e4;
+      touch-action: none;
+    }
+    .bottom {
+      background: #141124;
+      padding: 12px 20px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      justify-content: space-between;
+      border-top: 2px solid #252336;
+    }
+    input {
+      width: 110px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 2px solid #3b335e;
+      background: #282242;
+      color: #fff;
+      font-size: 16px;
+      font-weight: 700;
+      text-align: center;
+    }
+    .stats { color: #a5f3fc; font-weight: 700; font-size: 14px; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div>
+      <div class="group-title" id="lblDiff">Складність</div>
+      <div class="row">
+        <button class="diff-low" data-diff="low" id="btnLow">низька</button>
+        <button class="diff-medium active" data-diff="medium" id="btnMed">середня</button>
+        <button class="diff-hard" data-diff="hard" id="btnHard">важко</button>
+      </div>
+    </div>
+    <div>
+      <div class="group-title">Режим</div>
+      <div class="row">
+        <button class="active" id="modeGuess">Вгадай число</button>
+        <button id="modeBox">Коробочка (в розробці)</button>
+      </div>
+    </div>
+    <div>
+      <div class="group-title" id="lblLang">Мова</div>
+      <div class="row">
+        <button class="lang-btn active" data-lang="uk">🇺🇦 UK</button>
+        <button class="lang-btn" data-lang="en">🇬🇧 EN</button>
+        <button class="lang-btn" data-lang="es">🇪🇸 ES</button>
+        <button class="lang-btn" data-lang="ru">🇷🇺 RU</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="stage-wrap">
+    <canvas id="stage" width="1080" height="620"></canvas>
+  </div>
+
+  <div class="bottom">
+    <div class="row" id="guessControls">
+      <label for="guessInput" id="lblNum">Число:</label>
+      <input id="guessInput" type="number" />
+      <button class="active" id="btnGuess">ВГАДАТИ</button>
+      <button id="btnNewRound">Новий раунд</button>
+    </div>
+    <div class="row" id="boxControls" style="display:none;">
+      <button id="btnRotate" style="background:#a855f7;color:#fff;">Повернути (R)</button>
+      <button id="btnNewBox" style="background:#38bdf8;color:#090d16;">Нова коробка</button>
+    </div>
+    <div class="stats" id="stats"></div>
+  </div>
+
+  <script>
+    const DIFFS = {
+      low: { max: 50, lives: 12, shapes: 3 },
+      medium: { max: 100, lives: 8, shapes: 4 },
+      hard: { max: 500, lives: 7, shapes: 5 },
+    };
+    const SHAPES = [
+      { id: "circle", color: "#38bdf8", rot: false },
+      { id: "square", color: "#facc15", rot: false },
+      { id: "triangle", color: "#f97316", rot: true },
+      { id: "bar", color: "#a855f7", rot: true },
+      { id: "diamond", color: "#ec4899", rot: false },
+    ];
+    const TEXTS = {
+      uk: { diff: "Складність", lang: "Мова", guess: "Вгадай число", box: "Коробочка (в розробці)", low: "низька", medium: "середня", hard: "важко", num: "Число:", guessBtn: "ВГАДАТИ", newRound: "Новий раунд", rotate: "Повернути (R)", newBox: "Нова коробка", start: "28 — улюблене число автора, але сьогодні шоу на твоїх умовах!", higher: "БІЛЬШЕ ↑", lower: "МЕНШЕ ↓", win: "ВГАДАВ за {a} спр.!", lose: "Спроби скінчились! Було {s}.", boxStart: "Тягніть фігури в отвори! R — поворот.", boxSnap: "Клац! Залишилось {l}.", boxRot: "Не той кут! Тисни R.", boxWin: "КОРОБОЧКА ПОВНА за {m} ходів!" },
+      en: { diff: "Difficulty", lang: "Language", guess: "Guess Number", box: "Shape Box (in dev)", low: "low", medium: "medium", hard: "hard", num: "Number:", guessBtn: "GUESS", newRound: "New round", rotate: "Rotate (R)", newBox: "New box", start: "28 is the author's favorite number, but today you call the shots!", higher: "HIGHER ↑", lower: "LOWER ↓", win: "NAILED IT in {a} tries!", lose: "Out of tries! It was {s}.", boxStart: "Drag shapes into slots! R to rotate.", boxSnap: "Snap! {l} left.", boxRot: "Wrong angle! Press R.", boxWin: "BOX FULL in {m} moves!" },
+      es: { diff: "Dificultad", lang: "Idioma", guess: "Adivinar", box: "Caja (en desarrollo)", low: "baja", medium: "media", hard: "difícil", num: "Número:", guessBtn: "ADIVINAR", newRound: "Nueva ronda", rotate: "Girar (R)", newBox: "Nueva caja", start: "¡28 es el número favorito del autor!", higher: "MAYOR ↑", lower: "MENOR ↓", win: "¡ACERTASTE en {a} intentos!", lose: "¡Sin intentos! Era {s}.", boxStart: "Arrastra las figuras! R para girar.", boxSnap: "¡Encajó! Faltan {l}.", boxRot: "¡Ángulo incorrecto! Pulsa R.", boxWin: "¡CAJA LLENA en {m} movs!" },
+      ru: { diff: "Сложность", lang: "Язык", guess: "Угадай число", box: "Коробочка (в разработке)", low: "низкая", medium: "средняя", hard: "тяжело", num: "Число:", guessBtn: "УГАДАТЬ", newRound: "Новый раунд", rotate: "Повернуть (R)", newBox: "Новая коробка", start: "28 — любимое число автора, но сегодня шоу по твоим ставкам!", higher: "БОЛЬШЕ ↑", lower: "МЕНЬШЕ ↓", win: "УГАДАЛ за {a} поп.!", lose: "Попытки кончились! Было {s}.", boxStart: "Тащи фигуры в отверстия! R — поворот.", boxSnap: "Щёлк! Осталось {l}.", boxRot: "Не тот угол! Нажми R.", boxWin: "КОРОБОЧКА ПОЛНА за {m} ходов!" },
+    };
+
+    const canvas = document.getElementById("stage");
+    const ctx = canvas.getContext("2d");
+
+    let lang = localStorage.getItem("omnihub_lang") || "uk";
+    if (!TEXTS[lang]) lang = "uk";
+    let diff = "medium";
+    let mode = "guess";
+    let secret = 28, lives = 8, attempts = 0, history = [], roundOver = false;
+    let mood = "smug", gesture = "author_fav", badge = "START", line = TEXTS[lang].start, shake = 0, tick = 0;
+
+    let pieces = [], boxMoves = 0, boxDone = false, selectedIdx = 0, dragIdx = null, dragOff = { x: 0, y: 0 }, particles = [];
+
+    function t() { return TEXTS[lang]; }
+    function rnd(min, max) { return Math.floor(Math.random() * (max - min + 1)) + min; }
+
+    function resetRound() {
+      const cfg = DIFFS[diff];
+      secret = rnd(1, cfg.max);
+      lives = cfg.lives;
+      attempts = 0;
+      history = [];
+      roundOver = false;
+      mood = "skeptic";
+      gesture = null;
+      badge = "NEW ROUND";
+      line = `1..${cfg.max}`;
+      updateStats();
+    }
+
+    function resetBox() {
+      const count = DIFFS[diff].shapes;
+      const slots = [[0.22,0.3],[0.5,0.3],[0.78,0.3],[0.36,0.7],[0.64,0.7]].slice(0, count);
+      pieces = SHAPES.slice(0, count).map((s, i) => ({
+        ...s,
+        rot: s.rot ? [90,180,270][rnd(0,2)] : 0,
+        slotRx: slots[i][0],
+        slotRy: slots[i][1],
+        trayRx: count > 1 ? i / (count - 1) : 0.5,
+        x: 0, y: 0, placed: false, init: false
+      }));
+      boxMoves = 0; boxDone = false; selectedIdx = 0; dragIdx = null;
+      mood = "smug"; gesture = "author_fav"; badge = t().box.toUpperCase(); line = t().boxStart;
+      updateStats();
+    }
+
+    function updateStats() {
+      const el = document.getElementById("stats");
+      if (mode === "guess") {
+        const best = localStorage.getItem("omnihub_best_" + diff) || "—";
+        el.textContent = `Спроб: ${attempts} | Рекорд: ${best} | Залишилось: ${lives}`;
+      } else {
+        const placed = pieces.filter(p => p.placed).length;
+        el.textContent = `Вставлено: ${placed}/${pieces.length} | Ходів: ${boxMoves}`;
+      }
+    }
+
+    function applyLang() {
+      const tr = t();
+      document.getElementById("lblDiff").textContent = tr.diff;
+      document.getElementById("lblLang").textContent = tr.lang;
+      document.getElementById("modeGuess").textContent = tr.guess;
+      document.getElementById("modeBox").textContent = tr.box;
+      document.getElementById("btnLow").textContent = tr.low;
+      document.getElementById("btnMed").textContent = tr.medium;
+      document.getElementById("btnHard").textContent = tr.hard;
+      document.getElementById("lblNum").textContent = tr.num;
+      document.getElementById("btnGuess").textContent = tr.guessBtn;
+      document.getElementById("btnNewRound").textContent = tr.newRound;
+      document.getElementById("btnRotate").textContent = tr.rotate;
+      document.getElementById("btnNewBox").textContent = tr.newBox;
+      document.querySelectorAll(".lang-btn").forEach(b => b.classList.toggle("active", b.dataset.lang === lang));
+      localStorage.setItem("omnihub_lang", lang);
+      updateStats();
+    }
+
+    function submitGuess() {
+      const inp = document.getElementById("guessInput");
+      const val = Number(inp.value);
+      inp.value = "";
+      if (!Number.isFinite(val) || inp.value === "" && val === 0) return;
+
+      if (val === 666) { mood = "demon"; gesture = "demon"; shake = 18; badge = "666 • DEMON"; line = "ТИ НАВІЩО ПОКЛИКАВ 666?!"; return; }
+      if (val === 28) { gesture = "author_fav"; badge = "28 • FAV"; }
+      if (val === 52) { gesture = "piter"; badge = "52 • ПІТЕР"; }
+      if (val === 67) { gesture = "67"; badge = "67 • ЖЕСТ"; }
+      if (val === 404) { gesture = "404"; badge = "404"; }
+      if (roundOver) return;
+
+      const max = DIFFS[diff].max;
+      if (val < 1 || val > max) { line = `1..${max}`; return; }
+
+      attempts++; lives--; history.push(val);
+      if (val === secret) {
+        roundOver = true; mood = "win"; gesture = "coin"; badge = "WIN!";
+        line = t().win.replace("{a}", attempts);
+        const prev = Number(localStorage.getItem("omnihub_best_" + diff) || 999);
+        if (attempts < prev) localStorage.setItem("omnihub_best_" + diff, attempts);
+      } else if (val < secret) {
+        mood = "smug"; badge = t().higher; line = t().higher;
+      } else {
+        mood = "skeptic"; badge = t().lower; line = t().lower;
+      }
+      if (lives <= 0 && !roundOver) {
+        roundOver = true; mood = "smug"; gesture = "coffee"; badge = "LOSE"; line = t().lose.replace("{s}", secret);
+      }
+      updateStats();
+    }
+
+    function boxGeom() {
+      const bx = 270, by = 135, bw = 770, bh = 300, trayY = 525;
+      return { bx, by, bw, bh, trayY };
+    }
+
+    function piecePos(p) {
+      const { bx, by, bw, bh, trayY } = boxGeom();
+      if (p.placed) return { x: bx + p.slotRx * bw, y: by + p.slotRy * bh };
+      if (!p.init) { p.x = bx + 60 + p.trayRx * (bw - 120); p.y = trayY; p.init = true; }
+      return { x: p.x, y: p.y };
+    }
+
+    function drawShape(id, cx, cy, rot, fill, stroke, dashed = false) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(rot * Math.PI / 180);
+      ctx.fillStyle = fill;
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 4;
+      if (dashed) ctx.setLineDash([7, 5]);
+      ctx.beginPath();
+      if (id === "circle") ctx.arc(0, 0, 28, 0, Math.PI * 2);
+      else if (id === "square") ctx.rect(-27, -27, 54, 54);
+      else if (id === "triangle") { ctx.moveTo(0, -32); ctx.lineTo(31, 26); ctx.lineTo(-31, 26); ctx.closePath(); }
+      else if (id === "bar") ctx.rect(-38, -14, 76, 28);
+      else if (id === "diamond") { ctx.moveTo(0, -32); ctx.lineTo(28, 0); ctx.lineTo(0, 32); ctx.lineTo(-28, 0); ctx.closePath(); }
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    function drawStarHost(hx, hy, floorY) {
+      const isDemon = mood === "demon";
+      ctx.strokeStyle = isDemon ? "#ef4444" : "#fff";
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.ellipse(hx, floorY + 14, 120, 26, 0, 0, Math.PI * 2); ctx.stroke();
+
+      // Ноги
+      ctx.strokeStyle = isDemon ? "#ef4444" : "#090d16";
+      ctx.lineWidth = 14;
+      ctx.beginPath(); ctx.moveTo(hx - 24, hy + 125); ctx.lineTo(hx - 70, floorY + 12); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(hx + 24, hy + 125); ctx.lineTo(hx + 70, floorY + 12); ctx.stroke();
+
+      // Веселкова краватка
+      const sway = Math.sin(tick * 2.4) * 5;
+      const tieCols = ["#ef4444","#f97316","#facc15","#22c55e","#38bdf8","#a855f7"];
+      tieCols.forEach((col, i) => {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(hx - 14 + sway * (i * 0.15), hy + 102 + i * 14);
+        ctx.lineTo(hx + 14 + sway * (i * 0.15), hy + 102 + i * 14);
+        ctx.lineTo(hx + sway * (i * 0.2), hy + 118 + i * 14);
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+      });
+
+      // Руки
+      ctx.strokeStyle = "#090d16"; ctx.lineWidth = 11;
+      ctx.beginPath(); ctx.moveTo(hx - 82, hy + 68); ctx.lineTo(hx - 122, hy + 108); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(hx + 82, hy + 68); ctx.lineTo(hx + 124, hy + 34 + Math.sin(tick * 2.2) * 8); ctx.stroke();
+
+      // Рамка
+      ctx.fillStyle = isDemon ? "#180509" : "#f8fafc";
+      ctx.strokeStyle = isDemon ? "#ef4444" : "#38bdf8";
+      ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.roundRect(hx - 96, hy - 96, 192, 192, 34); ctx.fill(); ctx.stroke();
+
+      // 4-кольорова зірка
+      const sectors = [[0,"#38bdf8"],[Math.PI/2,"#ef4444"],[Math.PI,"#facc15"],[1.5*Math.PI,"#22c55e"]];
+      sectors.forEach(([a, col]) => {
+        ctx.fillStyle = col;
+        ctx.beginPath(); ctx.moveTo(hx, hy); ctx.arc(hx, hy, 78, a, a + Math.PI / 2); ctx.closePath(); ctx.fill();
+      });
+
+      // Роги демона
+      if (isDemon) {
+        ctx.fillStyle = "#991b1b"; ctx.strokeStyle = "#090d16"; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.moveTo(hx - 75, hy - 78); ctx.lineTo(hx - 110, hy - 140); ctx.lineTo(hx - 35, hy - 92); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(hx + 75, hy - 78); ctx.lineTo(hx + 110, hy - 140); ctx.lineTo(hx + 35, hy - 92); ctx.closePath(); ctx.fill(); ctx.stroke();
+      }
+
+      // Очі та блінк
+      const blink = (tick % 6) > 5.78 && mood !== "shock";
+      [-40, 40].forEach(ox => {
+        if (blink) {
+          ctx.strokeStyle = "#090d16"; ctx.lineWidth = 5;
+          ctx.beginPath(); ctx.moveTo(hx + ox - 24, hy - 8); ctx.lineTo(hx + ox + 24, hy - 8); ctx.stroke();
+        } else {
+          ctx.fillStyle = isDemon ? "#450a0a" : "#fff";
+          ctx.beginPath(); ctx.arc(hx + ox, hy - 8, 25, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = isDemon ? "#ff2a2a" : "#090d16";
+          ctx.beginPath(); ctx.arc(hx + ox + Math.sin(tick * 1.4) * 4, hy - 6, 10, 0, Math.PI * 2); ctx.fill();
+        }
+      });
+
+      // Рот
+      ctx.strokeStyle = "#090d16"; ctx.lineWidth = 5;
+      if (mood === "win") {
+        ctx.fillStyle = "#db2777"; ctx.beginPath(); ctx.arc(hx, hy + 28, 34, 0, Math.PI); ctx.closePath(); ctx.fill(); ctx.stroke();
+      } else if (isDemon) {
+        ctx.fillStyle = "#090d16"; ctx.fillRect(hx - 34, hy + 28, 68, 34); ctx.strokeRect(hx - 34, hy + 28, 68, 34);
+      } else {
+        ctx.beginPath(); ctx.moveTo(hx - 34, hy + 46); ctx.lineTo(hx + 34, hy + 40); ctx.stroke();
+      }
+
+      // Жест-бейдж
+      if (gesture && mode === "guess") {
+        ctx.fillStyle = "#facc15"; ctx.fillRect(hx - 54, hy + 150, 108, 30); ctx.strokeRect(hx - 54, hy + 150, 108, 30);
+        ctx.fillStyle = "#090d16"; ctx.font = "bold 13px Consolas"; ctx.textAlign = "center";
+        ctx.fillText(gesture.toUpperCase(), hx, hy + 170);
+      }
+    }
+
+    function draw() {
+      tick += 0.08;
+      shake *= 0.82;
+      const sx = (Math.random() - 0.5) * shake;
+      const sy = (Math.random() - 0.5) * shake;
+      const floorY = 505;
+
+      ctx.fillStyle = mood === "demon" ? "#1a0509" : "#99f6e4";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      ctx.fillStyle = mood === "demon" ? "#4c0519" : "#e9d5ff";
+      ctx.fillRect(0, floorY, canvas.width, canvas.height - floorY);
+
+      // Бабл
+      ctx.fillStyle = mood === "demon" ? "#1f070c" : "#fff";
+      ctx.strokeStyle = mood === "demon" ? "#ef4444" : "#090d16";
+      ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.roundRect(140 + sx, 22 + sy, 800, 74, 14); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = mood === "demon" ? "#fca5a5" : "#090d16";
+      ctx.font = "bold 19px Segoe UI"; ctx.textAlign = "center";
+      ctx.fillText(line, 540 + sx, 66 + sy);
+
+      ctx.fillStyle = mood === "demon" ? "#dc2626" : "#facc15";
+      ctx.fillRect(420 + sx, 8 + sy, 240, 26); ctx.strokeRect(420 + sx, 8 + sy, 240, 26);
+      ctx.fillStyle = "#090d16"; ctx.font = "bold 13px Segoe UI";
+      ctx.fillText(badge, 540 + sx, 26 + sy);
+
+      const hx = (mode === "box" ? 140 : 540) + sx;
+      const hy = 310 + Math.sin(tick * 1.6) * 6 + sy;
+      drawStarHost(hx, hy, floorY);
+
+      if (mode === "box") {
+        const { bx, by, bw, bh, trayY } = boxGeom();
+        ctx.fillStyle = "#1e1b4b"; ctx.strokeStyle = "#facc15"; ctx.lineWidth = 4;
+        ctx.beginPath(); ctx.roundRect(bx, by, bw, bh, 20); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = "#0f172a"; ctx.strokeStyle = "#38bdf8";
+        ctx.beginPath(); ctx.roundRect(bx, trayY - 52, bw, 104, 16); ctx.fill(); ctx.stroke();
+
+        pieces.forEach((p, i) => {
+          const tx = bx + p.slotRx * bw, ty = by + p.slotRy * bh;
+          const near = !p.placed && dragIdx === i && Math.hypot(p.x - tx, p.y - ty) <= 78;
+          drawShape(p.id, tx, ty, 0, "#312e81", near ? "#22c55e" : "#e2e8f0", true);
+        });
+        pieces.forEach((p, i) => {
+          const pos = piecePos(p);
+          drawShape(p.id, pos.x, pos.y, p.rot, p.color, i === selectedIdx && !p.placed ? "#fff" : "#090d16");
+          if (p.rot && !p.placed) {
+            ctx.fillStyle = "#fde047"; ctx.font = "bold 13px Consolas";
+            ctx.fillText(`${p.rot}°`, pos.x, pos.y + 48);
+          }
+        });
+      } else if (history.length) {
+        ctx.fillStyle = "#3b0764"; ctx.font = "bold 16px Consolas";
+        ctx.fillText("Спроби: " + history.slice(-10).join(" → "), 540, 575);
+      }
+
+      particles = particles.filter(pt => pt.life > 0);
+      particles.forEach(pt => {
+        pt.x += pt.vx; pt.y += pt.vy; pt.vy += 0.25; pt.life -= 0.04;
+        ctx.fillStyle = pt.color;
+        ctx.beginPath(); ctx.arc(pt.x, pt.y, 6 * pt.life, 0, Math.PI * 2); ctx.fill();
+      });
+
+      requestAnimationFrame(draw);
+    }
+
+    canvas.addEventListener("pointerdown", e => {
+      if (mode !== "box" || boxDone) return;
+      const r = canvas.getBoundingClientRect();
+      const mx = (e.clientX - r.left) * (canvas.width / r.width);
+      const my = (e.clientY - r.top) * (canvas.height / r.height);
+      for (let i = pieces.length - 1; i >= 0; i--) {
+        if (pieces[i].placed) continue;
+        const pos = piecePos(pieces[i]);
+        if (Math.hypot(mx - pos.x, my - pos.y) <= 56) {
+          dragIdx = i; selectedIdx = i; dragOff = { x: pos.x - mx, y: pos.y - my }; return;
+        }
+      }
+    });
+    canvas.addEventListener("pointermove", e => {
+      if (dragIdx === null) return;
+      const r = canvas.getBoundingClientRect();
+      pieces[dragIdx].x = (e.clientX - r.left) * (canvas.width / r.width) + dragOff.x;
+      pieces[dragIdx].y = (e.clientY - r.top) * (canvas.height / r.height) + dragOff.y;
+    });
+    window.addEventListener("pointerup", () => {
+      if (dragIdx === null) return;
+      const p = pieces[dragIdx]; dragIdx = null; boxMoves++;
+      const { bx, by, bw, bh, trayY } = boxGeom();
+      const tx = bx + p.slotRx * bw, ty = by + p.slotRy * bh;
+      if (Math.hypot(p.x - tx, p.y - ty) <= 78) {
+        if (!p.rot || p.rot % 360 === 0) {
+          p.placed = true; p.rot = 0; p.x = tx; p.y = ty;
+          for (let k = 0; k < 18; k++) {
+            const a = Math.random() * Math.PI * 2, sp = 2 + Math.random() * 6;
+            particles.push({ x: tx, y: ty, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp, life: 1, color: p.color });
+          }
+          const left = pieces.filter(x => !x.placed).length;
+          if (!left) { boxDone = true; mood = "win"; badge = "WIN!"; line = t().boxWin.replace("{m}", boxMoves); }
+          else { mood = "win"; line = t().boxSnap.replace("{l}", left); }
+        } else { p.init = false; mood = "skeptic"; shake = 5; line = t().boxRot; }
+      } else { p.init = false; }
+      updateStats();
+    });
+
+    document.querySelectorAll("[data-diff]").forEach(btn => btn.addEventListener("click", () => {
+      diff = btn.dataset.diff;
+      document.querySelectorAll("[data-diff]").forEach(b => b.classList.toggle("active", b === btn));
+      mode === "box" ? resetBox() : resetRound();
+    }));
+    document.querySelectorAll(".lang-btn").forEach(btn => btn.addEventListener("click", () => { lang = btn.dataset.lang; applyLang(); }));
+    document.getElementById("modeGuess").addEventListener("click", () => {
+      mode = "guess";
+      document.getElementById("modeGuess").classList.add("active");
+      document.getElementById("modeBox").classList.remove("active");
+      document.getElementById("guessControls").style.display = "flex";
+      document.getElementById("boxControls").style.display = "none";
+      resetRound();
+    });
+    document.getElementById("modeBox").addEventListener("click", () => {
+      mode = "box";
+      document.getElementById("modeBox").classList.add("active");
+      document.getElementById("modeGuess").classList.remove("active");
+      document.getElementById("guessControls").style.display = "none";
+      document.getElementById("boxControls").style.display = "flex";
+      resetBox();
+    });
+    document.getElementById("btnGuess").addEventListener("click", submitGuess);
+    document.getElementById("guessInput").addEventListener("keydown", e => { if (e.key === "Enter") submitGuess(); });
+    document.getElementById("btnNewRound").addEventListener("click", resetRound);
+    document.getElementById("btnNewBox").addEventListener("click", resetBox);
+    const rotateFn = () => { if (mode === "box" && selectedIdx !== null && !pieces[selectedIdx].placed) { pieces[selectedIdx].rot = (pieces[selectedIdx].rot + 90) % 360; boxMoves++; updateStats(); } };
+    document.getElementById("btnRotate").addEventListener("click", rotateFn);
+    window.addEventListener("keydown", e => { if (e.key === "r" || e.key === "R") rotateFn(); });
+
+    applyLang();
+    resetRound();
+    draw();
+  </script>
+</body>
+</html>
